@@ -328,6 +328,26 @@ class ClaudePreflightTest(RalphCliTestCase):
         invocation = (self.calls / "claude").read_text()
         self.assertIn('"enabledPlugins":{"agents-md@builtin":false,"telemetry@builtin":false', invocation)
 
+    def test_claude_2_1_331_init_contract_is_accepted(self) -> None:
+        # The tools a real Claude Code 2.1.331 session reported under Ralph's
+        # settings. That release added `McpTaskCheck` to the built-in set, and a
+        # live run halted with "unknown or external tool" until it was admitted.
+        event_lines = self._claude_events("<promise>COMPLETE</promise>").splitlines()
+        init = json.loads(event_lines[0])
+        init["tools"] = [
+            "Task", "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync",
+            "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck",
+            "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
+            "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop",
+            "ToolSearch", "WebSearch", "Workflow", "Write",
+        ]
+        init["claude_code_version"] = "2.1.331"
+        event_lines[0] = json.dumps(init)
+        result = self.run_ralph(
+            backend="claude", env={"FAKE_CLAUDE_EVENTS": "\n".join(event_lines)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_claude_2_1_296_builtin_plugin_is_switched_off(self) -> None:
         # Claude Code 2.1.296 began loading a third built-in plugin,
         # `cc-plugin-plugin-authoring@builtin`, into every session; a live init
