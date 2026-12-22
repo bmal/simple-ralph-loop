@@ -170,6 +170,37 @@ class SandboxProfileTest(unittest.TestCase):
         # grant or otherwise perturb the profile.
         self.assertEqual(self._claude_profile(in_scope=("claude",)), self._claude_profile())
 
+    # --- declared writable roots (D3 owner amendment, 2026-12-22) -------------
+
+    def test_a_writable_root_adds_exactly_one_write_grant(self) -> None:
+        before = self._claude_profile().splitlines()
+        after = self._claude_profile(writable_roots=(Path("/work/live"),)).splitlines()
+        self.assertEqual(
+            [line for line in after if line not in before],
+            ['(allow file-write* (subpath "/work/live"))'],
+        )
+        self.assertEqual([line for line in before if line not in after], [])
+
+    def test_writable_roots_that_would_undo_host_isolation_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve() / "home"
+            for relative in (".ssh/keys", "Library/Keychains", "Library/Mail", "work/live"):
+                (home / relative).mkdir(parents=True)
+            (home / "file").write_text("")
+            for refused in (
+                Path("/"), home.parent, home, home / ".ssh", home / ".ssh/keys",
+                home / "Library", home / "Library/Keychains", home / "missing", home / "file",
+            ):
+                with self.subTest(root=refused), self.assertRaises(RalphError):
+                    launch.resolve_writable_roots([str(refused)], home)
+            live = home / "work/live"
+            self.assertEqual(
+                launch.resolve_writable_roots(
+                    [str(live), str(live), str(home / "Library/Mail")], home
+                ),
+                (live, home / "Library/Mail"),
+            )
+
     def test_opencode_store_write_root_follows_the_session_data_home(self) -> None:
         # OpenCode honors $XDG_DATA_HOME for its whole store. Deriving the write
         # root from the session environment instead of assuming ~/.local/share is
@@ -727,6 +758,25 @@ class ClaudeSandboxRealProfileSmokeTest(unittest.TestCase):
         )
         self.assertNotIn("rc=0", result.stdout)
         self.assertFalse(target.exists(), "write outside the worktree was not confined")
+
+    def test_only_the_declared_writable_root_becomes_writable(self) -> None:
+        # The case the flag exists for: replacing files in a second checkout, which
+        # is an unlink as well as a create, while its sibling stays confined.
+        live, sibling = self.home / "live", self.home / "sibling"
+        for directory in (live, sibling):
+            directory.mkdir()
+            (directory / "tracked").write_text("old")
+        self.profile.write_text(
+            launch.build_sandbox_profile(
+                "claude", self.worktree, self.ralph_dir, self.session_tmp, self.home,
+                writable_roots=(live,),
+            ),
+            encoding="utf-8",
+        )
+        for directory, expected in ((live, "new"), (sibling, "old")):
+            target = shlex.quote(str(directory / "tracked"))
+            self._confined("sh", "-c", f"rm -f {target} && printf new > {target}")
+            self.assertEqual((directory / "tracked").read_text(), expected)
 
     def test_claude_store_write_is_permitted(self) -> None:
         # ~/.claude is the backend state root for a Claude run, so writes into it

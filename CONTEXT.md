@@ -38,6 +38,12 @@ is per-run and declared, not observed — host isolation confines the whole proc
 tree at once, so a declared credential is readable by every command in the run.
 _Avoid_: allowed backend, secondary backend, extra backend
 
+**Writable root**:
+A directory outside the worktree this run may write to, declared by the operator
+with `--writable-root` because the run's own work has to write there. Per-run, open
+to every command in the run, and never a way to read a protected credential.
+_Avoid_: allowed path, extra worktree, mount
+
 **Loop protocol**:
 The contract ralph appends to every prompt telling the backend how to signal
 an iteration's outcome (complete, or needs operator input) and its progress (the

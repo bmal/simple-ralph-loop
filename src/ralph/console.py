@@ -321,6 +321,7 @@ CLAUDE_AGENTS_DEVIATION = "claude-agents"
 OPENCODE_AGENTS_DEVIATION = "opencode-agents"
 IN_SCOPE_CLAUDE_DEVIATION = "in-scope-claude"
 IN_SCOPE_OPENCODE_DEVIATION = "in-scope-opencode"
+WRITABLE_ROOT_DEVIATION = "writable-root"
 
 DEVIATION_TEXTS = {
     NO_SANDBOX_DEVIATION: (
@@ -347,6 +348,11 @@ DEVIATION_TEXTS = {
         "subscription credential and rewrite it on token refresh. sandbox-exec "
         "confines the whole process tree at once, so every command in the run can "
         "read that credential, not only the OpenCode session. No other guarantee is "
+        "relaxed."
+    ),
+    WRITABLE_ROOT_DEVIATION: (
+        "WARNING: --writable-root is set; every command in this run can create, change "
+        "and delete files under {subject}, outside the worktree. No other guarantee is "
         "relaxed."
     ),
 }
@@ -450,9 +456,11 @@ class Deviation:
     """A standing guarantee a run relaxed, named by the site that relaxed it and
     worded loudly by the console (register G7/G14). ``kind`` selects one of
     ``DEVIATION_TEXTS``; the site that raises it -- the Loop for the sandbox opt-out,
-    a Backend adapter for an admitted agent vector -- constructs no operator text."""
+    a Backend adapter for an admitted agent vector -- constructs no operator text.
+    ``subject`` is the one thing a fixed text cannot name: which path was opened."""
 
     kind: str
+    subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -1240,7 +1248,8 @@ class StreamRunConsole:
         # ``ralph: `` prefix, because its ``WARNING:`` opener and the phrases behind
         # it are the anchors an operator greps for (register G19) -- so a narrow
         # window may wrap it but never clips a word out of it.
-        self._line("warning", DEVIATION_TEXTS[warning.kind])
+        text = DEVIATION_TEXTS[warning.kind]
+        self._line("warning", text.replace("{subject}", neutralise(warning.subject)))
 
     def iteration_started(self, number: int, iterations: int) -> None:
         # Open the Iteration's status lifecycle: reset the fields and start the

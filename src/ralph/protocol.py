@@ -54,7 +54,8 @@ Invariants:
   which the backends only warn on and continue past, since it never depended on
   the agent's intent. Both share the same visible-Markdown / tool-log filtering,
   so a marker or question inside code or quotation never counts, and tool-log
-  lines never contribute question text.
+  lines never contribute question text. Inline code and URLs are stripped only for
+  the heuristic; the explicit marker's question is handed over with them intact.
 
 Depends on / must not know: nothing but the standard library. It parses backend
 text and must not know how any Backend produced it.
@@ -359,7 +360,15 @@ DIRECTED_OPENER = re.compile(
 )
 
 
-def visible_prose_lines(text: str) -> list[tuple[int, str]]:
+def visible_prose_lines(
+    text: str, *, keep_literals: bool = False
+) -> list[tuple[int, str]]:
+    """The lines of *text* that are the Backend's own prose, blanking the rest.
+
+    Inline code and URLs are removed by default, because a question mark inside one
+    must not look like a question to the heuristic. *keep_literals* leaves them in, for
+    the caller that already knows it has a question and is about to show it to an
+    operator: there they are what the question is about."""
     visible: list[tuple[int, str]] = []
     in_tool_log = False
     for index, line in visible_markdown_lines(text):
@@ -383,6 +392,9 @@ def visible_prose_lines(text: str) -> list[tuple[int, str]]:
         if stripped.lower().startswith(TOOL_LOG_PREFIXES):
             in_tool_log = True
             visible.append((index, ""))
+            continue
+        if keep_literals:
+            visible.append((index, stripped))
             continue
         without_literals = re.sub(r"`[^`]*`", "", stripped)
         without_literals = re.sub(r"https?://\S+", "", without_literals)
@@ -413,7 +425,7 @@ def explicit_needs_input(text: str) -> str | None:
     """Return the concrete question only when a deliberate, standalone
     ``<promise>NEEDS_INPUT</promise>`` marker is present. This is the
     authoritative, agent-intended halt signal."""
-    visible = visible_prose_lines(text)
+    visible = visible_prose_lines(text, keep_literals=True)
     marker_indexes = [
         index
         for index, line in visible_markdown_lines(text)

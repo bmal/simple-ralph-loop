@@ -182,6 +182,54 @@ class LaunchChainTest(RalphCliTestCase):
         self.assertNotIn(f'(deny file-read* (subpath "{self.home}/.claude"))', text)
 
 
+    def test_a_declared_writable_root_is_granted_resolved_and_stated(self) -> None:
+        # Given relative to the invocation's directory, through a symlink: Seatbelt
+        # matches real paths, and a recovery command must replay from anywhere, so
+        # the resolved path is what reaches the profile and the command alike.
+        live = self.base / "live checkout"
+        live.mkdir()
+        (self.base / "link").symlink_to(live)
+        real = live.resolve()
+        question = "<promise>NEEDS_INPUT</promise>\nWhich option should I use?"
+
+        result = self.run_ralph(
+            "--writable-root", "link",
+            "--iterations", "2",
+            backend="claude",
+            env={"FAKE_CLAUDE_EVENTS": self._claude_events(question)},
+        )
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        text = sorted(self._ralph_state().glob("runs/*/sandbox.sb"))[0].read_text()
+        self.assertIn(f'(allow file-write* (subpath "{real}"))', text)
+        self.assertIn("WARNING: --writable-root is set", result.stderr)
+        self.assertEqual(
+            result.stderr.count(f"--writable-root {shlex.quote(str(real))}"), 2, result.stderr
+        )
+
+    def test_resume_grants_the_declared_writable_root(self) -> None:
+        live = self.base / "live"
+        live.mkdir()
+
+        result = self.resume_ralph(
+            "claude", "claude-opus-5-6", "claude-session-1", "--writable-root", str(live)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = (self._ralph_state() / "resume" / "sandbox.sb").read_text()
+        self.assertIn(f'(allow file-write* (subpath "{live.resolve()}"))', text)
+        self.assertIn("WARNING: --writable-root is set", result.stderr)
+
+    def test_an_unusable_writable_root_stops_before_any_session(self) -> None:
+        for root in ("missing", str(self.home)):
+            with self.subTest(root=root):
+                result = self.run_ralph("--writable-root", root, backend="claude")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--writable-root", result.stderr)
+                self.assertNotIn("unrecognized arguments", result.stderr)
+                self.assertFalse(list(self._ralph_state().glob("runs/*")))
+
+
 class RecoveryCommandReproductionTest(RalphCliTestCase):
     """Every recovery command Ralph prints is the run's own invocation again, so an
     operator who runs it gets the run they had. A flag that changed what the run did
@@ -210,6 +258,8 @@ class RecoveryCommandReproductionTest(RalphCliTestCase):
         "--unsafe-no-sandbox",
         "--in-scope-backend",
         "opencode",
+        "--writable-root",
+        "/usr/local",
         "--verbose",
     )
 
@@ -288,6 +338,7 @@ class RecoveryCommandReproductionTest(RalphCliTestCase):
             "--unsafe-allow-agents",
             "--unsafe-no-sandbox",
             "--in-scope-backend opencode",
+            "--writable-root /usr/local",
         ):
             self.assertIn(expected, restart, f"{expected} missing from continue Ralph:")
         for expected in (
@@ -297,6 +348,7 @@ class RecoveryCommandReproductionTest(RalphCliTestCase):
             "--unsafe-allow-agents",
             "--unsafe-no-sandbox",
             "--in-scope-backend opencode",
+            "--writable-root /usr/local",
         ):
             self.assertIn(expected, resume, f"{expected} missing from manual resume:")
         # The prompt the run snapshotted is the prompt the continuation runs.

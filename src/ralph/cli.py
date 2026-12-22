@@ -117,6 +117,7 @@ from .backends import DEFAULT_MODELS, resolve
 from .console import (
     IN_SCOPE_BACKEND_DEVIATIONS,
     NO_SANDBOX_DEVIATION,
+    WRITABLE_ROOT_DEVIATION,
     PREFLIGHT_PROPERTIES,
     CleanOutcome,
     Deviation,
@@ -130,6 +131,7 @@ from .launch import (
     additional_in_scope,
     establish_sandbox,
     prepare_in_scope_state,
+    resolve_writable_roots,
     session_argv,
 )
 from .locking import WorktreeLock, secure_state_directory
@@ -163,6 +165,7 @@ def run(args: argparse.Namespace, console: RunConsole) -> int:
     # concrete blocked children can only be resolved once preflight has proven the
     # shared gh dependency, so the Loop builds and publishes the protocol, not run.
     args.interactive_label = interactive_label
+    args.writable_root = resolve_writable_roots(args.writable_root)
     backend = resolve(args.backend)
     args.model = args.model or DEFAULT_MODELS[args.backend]
     backend.validate_model(args.model)
@@ -298,6 +301,7 @@ def resume(args: argparse.Namespace, console: RunConsole) -> int:
     # interactive argv via session_argv. --unsafe-no-sandbox relaxes only this,
     # exactly as in `run`, so a session run unconfined resumes unconfined too.
     in_scope = tuple(args.in_scope_backend or ())
+    writable_roots = resolve_writable_roots(args.writable_root)
     resume_dir = secure_state_directory(git_dir, "ralph", "resume")
     # Recovery re-establishes the identical boundary the run had, declared lanes
     # included (register D9): the same state seeding, the same generator, the same
@@ -313,9 +317,12 @@ def resume(args: argparse.Namespace, console: RunConsole) -> int:
         env,
         no_sandbox=args.unsafe_no_sandbox,
         in_scope=in_scope,
+        writable_roots=writable_roots,
     )
     for name in additional_in_scope(args.backend, in_scope):
         console.deviation(Deviation(IN_SCOPE_BACKEND_DEVIATIONS[name]))
+    for root in writable_roots:
+        console.deviation(Deviation(WRITABLE_ROOT_DEVIATION, subject=str(root)))
     if args.unsafe_no_sandbox:
         # The gate is silent; recovery states the relaxed host-isolation guarantee
         # loudly through the console, exactly as `run` does (register G7/G13).
@@ -393,6 +400,20 @@ def parser() -> argparse.ArgumentParser:
             ".claude/agents and the settings.json 'agent' key; OpenCode: the "
             "effective configuration's agent map); Ralph then cannot prove "
             "agent isolation (unsafe)"
+        ),
+    )
+    run_parser.add_argument(
+        "--writable-root",
+        action="append",
+        default=None,
+        metavar="PATH",
+        dest="writable_root",
+        help=(
+            "also let the run write under PATH, an existing directory outside the "
+            "worktree, such as a second checkout it deploys to. Repeatable. Every "
+            "command in the run gets the access, not only the step that needs it. "
+            "Refused for a path that contains the home directory or overlaps a "
+            "protected credential path"
         ),
     )
     run_parser.add_argument(
@@ -484,6 +505,20 @@ def parser() -> argparse.ArgumentParser:
             "run and blocks a run whose work uses both model families. sandbox-exec "
             "confines the whole process tree, so a declared credential is readable "
             "by every command in the run, not only by that backend"
+        ),
+    )
+    resume_parser.add_argument(
+        "--writable-root",
+        action="append",
+        default=None,
+        metavar="PATH",
+        dest="writable_root",
+        help=(
+            "also let the run write under PATH, an existing directory outside the "
+            "worktree, such as a second checkout it deploys to. Repeatable. Every "
+            "command in the run gets the access, not only the step that needs it. "
+            "Refused for a path that contains the home directory or overlaps a "
+            "protected credential path"
         ),
     )
     resume_parser.add_argument(

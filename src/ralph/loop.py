@@ -146,6 +146,7 @@ from .console import (
     HOST_ISOLATION_PROPERTY,
     IN_SCOPE_BACKEND_DEVIATIONS,
     NO_SANDBOX_DEVIATION,
+    WRITABLE_ROOT_DEVIATION,
     PREFLIGHT_PROPERTIES,
     Deviation,
     IterationOutcome,
@@ -471,12 +472,15 @@ def run_protected(
             env,
             no_sandbox=args.unsafe_no_sandbox,
             in_scope=in_scope,
+            writable_roots=invocation.writable_roots,
         )
         for name in additional_in_scope(args.backend, in_scope):
             # A second subscription credential readable by the whole process tree is
             # a relaxed guarantee, stated as loudly as the sandbox opt-out is
             # (register G7/G13) so it can never be a silent widening.
             console.deviation(Deviation(IN_SCOPE_BACKEND_DEVIATIONS[name]))
+        for root in invocation.writable_roots:
+            console.deviation(Deviation(WRITABLE_ROOT_DEVIATION, subject=str(root)))
         if args.unsafe_no_sandbox:
             # The gate is silent now; the run states the relaxed host-isolation
             # guarantee loudly here, beside the other deviation warnings (register

@@ -40,6 +40,11 @@ Invariants:
   declared OpenCode and seeds its ``auth.json`` as a symlink to the operator's
   real credential, so a mid-run token refresh writes through and the store does
   not accumulate in the operator's home.
+- ``writable_roots`` is the run's declared set of extra write roots (D3 owner
+  amendment, 2026-12-22), for work that has to write outside the worktree, such as
+  a deploy into a second checkout. ``resolve_writable_roots`` is the only way in: it
+  resolves each path and refuses one that would undo the boundary. Each root adds one
+  write grant and lifts no read denial; declaring none leaves the profile unchanged.
 - The concrete filled-in profile is written only under the untracked ``.git/ralph``
   run directory (D10); tracked source holds only the universal generator.
 - ``run_sandbox_self_test`` fails closed before any budget is spent (register D8):
@@ -224,6 +229,47 @@ def _sandbox_quote(path: Path) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def resolve_writable_roots(
+    texts: Sequence[str] | None, home: Path | None = None
+) -> tuple[Path, ...]:
+    """The declared ``--writable-root`` paths, resolved and proven safe to grant.
+
+    Resolved because Seatbelt matches real paths, so a grant spelled through a symlink
+    would never match, and because a recovery command must replay from anywhere. A path
+    that is not an existing directory is refused: it is a typo, and it would otherwise
+    surface mid-run as the very write failure the flag exists to prevent. A root that
+    holds the home directory is refused as host isolation in name only (the self-test's
+    own write probe lands there), and so is one overlapping a protected credential."""
+    home = (home or Path.home()).resolve()
+    protected = [
+        home / relative
+        for relative in (
+            *SANDBOX_DENY_READ_DIRS,
+            *SANDBOX_DENY_READ_BROWSER_DIRS,
+            *SANDBOX_DENY_READ_FILES,
+            "Library/Keychains",
+            *(relative for _kind, relative in SANDBOX_BACKEND_CREDENTIAL.values()),
+        )
+    ]
+    roots: list[Path] = []
+    for text in texts or ():
+        root = Path(text).expanduser().resolve()
+        if not root.is_dir():
+            raise RalphError(f"--writable-root is not an existing directory: {text}")
+        if home.is_relative_to(root):
+            raise RalphError(
+                f"--writable-root must not contain the home directory: {text}; "
+                "name the one directory the run has to write"
+            )
+        if any(root.is_relative_to(path) or path.is_relative_to(root) for path in protected):
+            raise RalphError(
+                f"--writable-root must not overlap a protected credential path: {text}"
+            )
+        if root not in roots:
+            roots.append(root)
+    return tuple(roots)
+
+
 def _backend_store(backend: str, home: Path, data_home: Path | None) -> Path:
     # A Backend's own state directory: the D3 write root it gets while it is the
     # running backend. OpenCode's follows $XDG_DATA_HOME, which it honors for its
@@ -245,6 +291,7 @@ def build_sandbox_profile(
     home: Path,
     in_scope: Sequence[str] = (),
     data_home: Path | None = None,
+    writable_roots: Sequence[Path] = (),
 ) -> str:
     # Produce the Seatbelt (`sandbox-exec`) profile text confining a backend
     # session (register D2/D3/D4/D5/D10). Pure: it maps already-resolved absolute
@@ -280,6 +327,10 @@ def build_sandbox_profile(
         "(deny file-write*)",
     ]
     for root in (worktree, ralph_dir, session_tmp, backend_store, *SANDBOX_WORLD_WRITABLE_TMP_ROOTS):
+        lines.append(f"(allow file-write* (subpath {_sandbox_quote(root)}))")
+    # Extra roots the operator declared (D3 amendment), already resolved and vetted
+    # by `resolve_writable_roots`. Writes only: every read denial below still stands.
+    for root in writable_roots:
         lines.append(f"(allow file-write* (subpath {_sandbox_quote(root)}))")
     # A declared additional backend needs its credential writable, not just
     # readable: a subscription OAuth access token expires and the CLI rewrites
@@ -348,6 +399,7 @@ def write_sandbox_profile(
     ralph_dir: Path,
     env: dict[str, str],
     in_scope: Sequence[str] = (),
+    writable_roots: Sequence[Path] = (),
 ) -> Path:
     # Generate the concrete profile once per run (it is stable across a run's
     # iterations) and write it under the untracked .git/ralph run directory
@@ -362,7 +414,8 @@ def write_sandbox_profile(
     raw_data_home = env.get("XDG_DATA_HOME")
     data_home = Path(raw_data_home).resolve() if raw_data_home else None
     profile_text = build_sandbox_profile(
-        backend, worktree, ralph_dir, session_tmp, Path.home(), in_scope, data_home
+        backend, worktree, ralph_dir, session_tmp, Path.home(), in_scope, data_home,
+        writable_roots,
     )
     path = run_dir / "sandbox.sb"
     try:
@@ -384,6 +437,7 @@ def sandbox_profile_for(
     ralph_dir: Path,
     env: dict[str, str],
     in_scope: Sequence[str] = (),
+    writable_roots: Sequence[Path] = (),
 ) -> Path:
     # The Launch chain confines every backend under Ralph's own profile, once per
     # run — Ralph proves the boundary rather than trusting a backend to sandbox
@@ -393,7 +447,9 @@ def sandbox_profile_for(
     # The `--unsafe-no-sandbox` opt-out that can turn the wrap off is honored one
     # level up in `establish_sandbox`, which short-circuits before ever calling
     # this; a call here always means a confined session (register D7).
-    return write_sandbox_profile(run_dir, backend, worktree, ralph_dir, env, in_scope)
+    return write_sandbox_profile(
+        run_dir, backend, worktree, ralph_dir, env, in_scope, writable_roots
+    )
 
 
 def _existing_denied_read_dir(home: Path) -> Path:
@@ -495,6 +551,7 @@ def establish_sandbox(
     *,
     no_sandbox: bool,
     in_scope: Sequence[str] = (),
+    writable_roots: Sequence[Path] = (),
 ) -> Path | None:
     # The single fail-closed gate that turns a session's host-isolation intent
     # into a proven boundary, shared by automated iterations (`run`) and
@@ -511,7 +568,9 @@ def establish_sandbox(
     # the Loop and ``cli`` resume — state the deviation through the console.
     if no_sandbox:
         return None
-    profile = sandbox_profile_for(backend, run_dir, worktree, ralph_dir, env, in_scope)
+    profile = sandbox_profile_for(
+        backend, run_dir, worktree, ralph_dir, env, in_scope, writable_roots
+    )
     run_sandbox_self_test(profile)
     return profile
 
@@ -605,6 +664,7 @@ class Invocation:
     allow_agents: bool = False
     no_sandbox: bool = False
     in_scope: tuple[str, ...] = ()
+    writable_roots: tuple[Path, ...] = ()
 
     @classmethod
     def of(
@@ -615,7 +675,7 @@ class Invocation:
         (a relative ``--worktree`` and a bare prompt name must both replay from
         anywhere), and every other field is the value the run actually used --
         ``model`` after the per-backend default is filled in, ``interactive_label``
-        after it is stripped."""
+        after it is stripped, ``writable_root`` after ``cli`` has resolved it."""
         return cls(
             backend=args.backend,
             model=args.model,
@@ -627,6 +687,7 @@ class Invocation:
             allow_agents=args.unsafe_allow_agents,
             no_sandbox=args.unsafe_no_sandbox,
             in_scope=tuple(args.in_scope_backend or ()),
+            writable_roots=tuple(args.writable_root or ()),
         )
 
 
@@ -644,6 +705,8 @@ def _relaxed_boundary_arguments(invocation: Invocation) -> list[str]:
         args.append("--unsafe-no-sandbox")
     for name in additional_in_scope(invocation.backend, invocation.in_scope):
         args += ["--in-scope-backend", name]
+    for root in invocation.writable_roots:
+        args += ["--writable-root", str(root)]
     return args
 
 

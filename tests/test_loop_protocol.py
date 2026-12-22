@@ -440,6 +440,13 @@ class LoopProtocolTest(RalphCliTestCase):
                 "<promise>NEEDS_INPUT</promise>\nShould I merge the branch now?\nThanks!",
                 "Should I merge the branch now?",
             ),
+            # (c) inline code and a URL after the marker are what the question is
+            # about; the operator must be handed them, not a sentence with holes.
+            (
+                "<promise>NEEDS_INPUT</promise>\n"
+                "Can I write to `~/work/live`, as https://example.com/x says?",
+                "Can I write to `~/work/live`, as https://example.com/x says?",
+            ),
         ]
         for backend in ("opencode", "claude"):
             for text, expected in handoff_cases:

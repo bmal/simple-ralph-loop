@@ -211,6 +211,6 @@ class ReadmeOptionsReferenceTest(unittest.TestCase):
         # An operator scanning the table must be able to see which flags weaken
         # what Ralph proves without reading the prose under Safety.
         table = self._documented()
-        for flag in ("--in-scope-backend", "--unsafe-allow-agents", "--unsafe-no-sandbox"):
+        for flag in ("--in-scope-backend", "--writable-root", "--unsafe-allow-agents", "--unsafe-no-sandbox"):
             line = next(row for row in table.splitlines() if row.startswith(f"| `{flag}"))
             self.assertIn("Relaxes a guarantee", line, flag)

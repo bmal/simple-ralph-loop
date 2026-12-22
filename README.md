@@ -84,6 +84,7 @@ Every flag, and when you reach for it. The prose below and under
 | `--timeout SECONDS` | optional | — | An iteration needs longer (or, with `0`, no) limit than the 3,600s default. |
 | `--interactive-label LABEL` | optional | — | Your tracker marks owner-decision children with something other than `may-ask-owner`. |
 | `--in-scope-backend BACKEND` | repeatable | repeatable | **The run's own work dispatches to a second backend** — e.g. a review panel sending one leg to OpenCode and one to Claude. Relaxes a guarantee; see below. |
+| `--writable-root PATH` | repeatable | repeatable | **The run's own work writes outside the worktree** — e.g. it deploys into a second checkout. Relaxes a guarantee; see below. |
 | `--unsafe-allow-agents` | optional | optional | The repo's loop legitimately depends on backend agents. Relaxes a guarantee. |
 | `--unsafe-no-sandbox` | optional | optional | The project is genuinely incompatible with Seatbelt. Relaxes a guarantee. |
 | `--verbose` | optional | — | You want the backend's running commentary back on stdout. |
@@ -240,8 +241,9 @@ work — the same invocation with the budget restored — so you do not reconstr
 Every recovery command is the run's own invocation again: every flag that changed
 what the run did comes back in every command that accepts it, so the continuation
 keeps the model, the timeout, the interactive-only label, the declared in-scope
-backends, and any relaxed guarantee you asked for, and the manual resume keeps the
-model, the in-scope backends and the relaxed guarantees. `ralph resume` enters one
+backends and writable roots, and any relaxed guarantee you asked for, and the manual
+resume keeps the model, the in-scope backends, the writable roots and the relaxed
+guarantees. `ralph resume` enters one
 interactive session rather than looping, so it has no budget, no timer and no Loop
 protocol to label, and takes none of those three flags. `--verbose` and `--quiet` are
 the deliberate exception everywhere — they choose which stream renders what rather
@@ -317,6 +319,15 @@ every other protection (subscription-only auth, customization isolation, secret
 redaction) is untouched. `ralph resume` accepts it too, and Ralph reproduces it
 verbatim in the `resume` and `run` commands it prints for a handed-off session
 so a recovered session re-establishes the identical relaxed boundary.
+
+Pass `--writable-root PATH` (repeatable) when the run's own work has to write
+outside the worktree, such as a deploy step that moves a second checkout. Without
+it that write fails with `Operation not permitted`, and the backend can only hand
+the step back to you:
+
+```sh
+ralph run prompt.md --backend claude --iterations 5 --writable-root ~/code/project-live
+```
 
 Ralph denies every backend it is not running the credential of the *other*
 backend, which assumes one backend per run. Pass `--in-scope-backend BACKEND`
@@ -531,7 +542,8 @@ Ralph confines every backend session in a Seatbelt sandbox it generates at
 runtime and wraps the backend in via `/usr/bin/sandbox-exec` — the third proven
 guarantee alongside subscription-only auth and customization isolation. The
 policy is a **write allow-list** (the worktree, the resolved `.git/ralph` state,
-the session tmp, and the running backend's own state directory) and a **read
+the session tmp, the running backend's own state directory, and any
+`--writable-root` you declare) and a **read
 deny-list** (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`, `~/.azure`,
 `~/.kube`, `~/.netrc`, `~/.docker/config.json`, `~/.npmrc`, `~/.pypirc`,
 `~/.git-credentials` and `~/.config/git/credentials`, browser profiles,
@@ -582,6 +594,16 @@ a declared credential is readable by *every* command in the run, not only by the
 backend that needs it — there is no way to grant it to one process alone.
 Declare a backend only for a run whose work actually uses it.
 
+`--writable-root PATH` (repeatable, on `run` and `resume`) adds one directory to
+the write allow-list and changes nothing else: no read denial is lifted. Ralph
+resolves the path, so a relative one or a symlink works and the recovery commands
+it prints replay from anywhere. It refuses a path that is not an existing
+directory, one that contains your home directory, and one that overlaps a
+credential path it protects. The grant covers every command in the run, not only
+the step that needs it, so Ralph warns at launch. Name the narrowest directory
+that works, and remember that anything you run from there yourself, such as a
+scheduled job, runs outside the sandbox.
+
 `caffeinate` remains the **outer** wrap of the launch chain
 (`caffeinate -im sandbox-exec -f <profile> <backend> …`) so its power assertion
 keeps working; the sandbox sits inside it and the backend innermost. The
@@ -591,7 +613,7 @@ secret is ever committed to this repository.
 
 `--unsafe-no-sandbox` (see [Run](#run)) loudly disables host isolation for a
 project incompatible with Seatbelt. It is separate from `--unsafe-allow-agents`,
-from `--in-scope-backend`, and relaxes only host isolation. [ADR-0001](docs/adr/0001-host-isolation-via-seatbelt.md)
+from `--in-scope-backend` and `--writable-root`, and relaxes only host isolation. [ADR-0001](docs/adr/0001-host-isolation-via-seatbelt.md)
 records why a Seatbelt sandbox was chosen over a container or VM (the industry
 default for unattended full-auto) and why malice is deliberately out of scope.
 

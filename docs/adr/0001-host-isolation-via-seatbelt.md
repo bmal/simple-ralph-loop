@@ -59,6 +59,18 @@ running backend's own token, with deliberate exfiltration out of scope per D1.
 The grant is therefore gated on the operator's declaration rather than on actual
 use, which Ralph cannot verify.
 
+**Owner amendment, 2026-12-22 (declared writable roots).** The write allow-list
+assumed a run's work stays inside its worktree. A run that also deploys, by moving
+a second checkout, cannot finish under it, and the only way out was
+`--unsafe-no-sandbox`, which gives up the whole boundary for one directory. The
+operator can now declare extra write roots with `--writable-root` (repeatable, on
+`run` and `resume`, reproduced into printed recovery commands). Each adds one write
+grant, lifts no read denial, and is stated through the Run console as a relaxed
+guarantee. Ralph refuses a root that is not an existing directory, contains the home
+directory, or overlaps a protected credential path. As with a declared credential,
+the grant reaches every command in the run. Code in such a root that the operator
+later runs outside the sandbox is code the run could have changed.
+
 Both backends are wrapped uniformly — ralph proves the boundary rather than
 trusting a backend to sandbox itself. Before spending budget ralph runs a
 one-shot self-test proving a denied read and a denied write actually fail. If
