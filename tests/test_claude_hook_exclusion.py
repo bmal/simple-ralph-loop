@@ -87,7 +87,7 @@ class ClaudeHookExclusionTest(RalphCliTestCase):
         # base settings -- hooks off -- without a canary nobody would read.
         from ralph.backends.claude import CLAUDE_SETTINGS, resume_argv
 
-        argv = resume_argv(self.repo, "claude-opus-5-5", "session-1")
+        argv = resume_argv(self.repo, "claude-opus-5-6", "session-1")
         self.assertEqual(argv[argv.index("--settings") + 1], CLAUDE_SETTINGS)
         self.assertTrue(json.loads(CLAUDE_SETTINGS)["disableAllHooks"])
         self.assertNotIn("hooks", json.loads(CLAUDE_SETTINGS))

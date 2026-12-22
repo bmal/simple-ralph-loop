@@ -19,7 +19,7 @@ class ClaudePreflightTest(RalphCliTestCase):
         invocation = (self.calls / "claude").read_text()
         self.assertIn("-p --input-format stream-json --output-format stream-json", invocation)
         self.assertIn("--dangerously-skip-permissions", invocation)
-        self.assertIn("--model claude-opus-5-5", invocation)
+        self.assertIn("--model claude-opus-5-6", invocation)
         self.assertIn("--setting-sources project --strict-mcp-config", invocation)
         self.assertNotIn("--bare", invocation)
         child_env = (self.calls / "claude-env").read_text()
@@ -33,15 +33,15 @@ class ClaudePreflightTest(RalphCliTestCase):
         run_dir = next((self.repo / ".git" / "ralph" / "runs").iterdir())
         session = json.loads((run_dir / "session.json").read_text())
         self.assertEqual(session["session_id"], "claude-session-1")
-        self.assertEqual(session["initial_model"], "claude-opus-5-5")
+        self.assertEqual(session["initial_model"], "claude-opus-5-6")
         self.assertEqual(session["fallback_models"], [])
         self.assertIn("claude diagnostic", (run_dir / "stderr.log").read_text())
 
     def test_claude_accepts_explicit_model_and_records_transient_fallback(self) -> None:
-        requested = "claude-sonnet-4-6"
+        requested = "claude-sonnet-5-6"
         events = self._claude_events("Implemented.", model=requested)
         assistant = json.loads(events.splitlines()[1])
-        assistant["message"]["model"] = "claude-sonnet-4-5"
+        assistant["message"]["model"] = "claude-sonnet-5"
         event_lines = events.splitlines()
         event_lines[1] = json.dumps(assistant)
 
@@ -56,7 +56,7 @@ class ClaudePreflightTest(RalphCliTestCase):
         self.assertIn("iteration budget exhausted", result.stderr)
         run_dir = next((self.repo / ".git" / "ralph" / "runs").iterdir())
         session = json.loads((run_dir / "session.json").read_text())
-        self.assertEqual(session["fallback_models"], ["claude-sonnet-4-5"])
+        self.assertEqual(session["fallback_models"], ["claude-sonnet-5"])
 
     def test_claude_rejects_unsafe_auth_version_and_initial_model(self) -> None:
         cases = [
@@ -84,7 +84,7 @@ class ClaudePreflightTest(RalphCliTestCase):
                 "subscription OAuth",
             ),
             (
-                {"FAKE_CLAUDE_EVENTS": self._claude_events("Done", model="claude-sonnet-4-6")},
+                {"FAKE_CLAUDE_EVENTS": self._claude_events("Done", model="claude-sonnet-5-6")},
                 "initial model",
             ),
         ]

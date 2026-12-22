@@ -191,7 +191,7 @@ class RecoveryCommandReproductionTest(RalphCliTestCase):
     govern rendering, not what a run does."""
 
     LABEL = "owner-decision"
-    MODEL = "claude-sonnet-4-6"
+    MODEL = "claude-sonnet-5-6"
     UNFINISHED = "Still working on it."
     QUESTION = "<promise>NEEDS_INPUT</promise>\nWhich option should I use?"
 
@@ -264,7 +264,7 @@ class RecoveryCommandReproductionTest(RalphCliTestCase):
 
     def test_handoff_reproduces_the_interactive_label(self) -> None:
         _resume, restart = self._handed_off(
-            "--iterations", "2", "--interactive-label", self.LABEL, model="claude-opus-5-5"
+            "--iterations", "2", "--interactive-label", self.LABEL, model="claude-opus-5-6"
         )
 
         self.assertIn(f"--interactive-label {self.LABEL}", restart)

@@ -63,7 +63,7 @@ from . import claude, opencode
 
 
 DEFAULT_MODELS = {
-    "claude": "claude-opus-5-5",
+    "claude": "claude-opus-5-6",
     "opencode": "openai/gpt-6.2-sol",
 }
 

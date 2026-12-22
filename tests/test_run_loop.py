@@ -51,13 +51,13 @@ class RunLoopTest(RalphCliTestCase):
 
         claude = self.run_ralph(backend="claude")
         self.assertEqual(claude.returncode, 0, claude.stderr)
-        self.assertIn("ralph: backend claude, model claude-opus-5-5", claude.stderr)
+        self.assertIn("ralph: backend claude, model claude-opus-5-6", claude.stderr)
 
         for path in self.calls.iterdir():
             path.unlink()
 
         # An explicit --model is announced verbatim.
-        requested = "claude-sonnet-4-6"
+        requested = "claude-sonnet-5-6"
         explicit = self.run_ralph(
             "--model",
             requested,
