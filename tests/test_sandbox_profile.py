@@ -747,7 +747,9 @@ class ClaudeSandboxRealProfileSmokeTest(unittest.TestCase):
         session_dir = (
             Path("/private/tmp") / f"claude-{os.getuid()}" / f"ralph-regress-{os.getpid()}"
         )
-        self.addCleanup(lambda: shutil.rmtree(session_dir.parent, ignore_errors=True))
+        # Only this test's own directory: the parent is the live scratch root every
+        # Claude Code session of this user shares.
+        self.addCleanup(lambda: shutil.rmtree(session_dir, ignore_errors=True))
         result = self._confined(
             "sh", "-c", f'mkdir -p {shlex.quote(str(session_dir))}; echo "rc=$?"'
         )
