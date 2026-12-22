@@ -5,7 +5,8 @@ Invariants:
 - Every ``system/init`` re-proves the subscription-safe session: it must report
   ``apiKeySource == "none"`` (billing rides the proven pro/max OAuth login, not a
   metered key), ``bypassPermissions`` full-auto mode, no external MCP servers or
-  plugins, a tool set that is a subset of ``CLAUDE_BUILTIN_TOOLS``, and the same
+  plugins, a tool set that is a subset of ``CLAUDE_BUILTIN_TOOLS`` and omits every
+  ``CLAUDE_DISALLOWED_TOOLS`` entry (``Monitor``), and the same
   session id — every time, so a longer stream is a stronger proof, not a weaker
   one. Anything else fails closed. The init reports nothing about hooks, so hook
   exclusion is proven by a canary instead: Ralph's own ``--settings`` register a
@@ -99,7 +100,16 @@ Invariants:
   (#50 I5). The directive is Claude-adapter-local because only Claude Code has a
   background-task runtime and the Loop protocol is outcome signalling only; the
   OpenCode adapter never appends it. Prevention is the mechanism (H2): the directive
-  forbids abandoning, never launching.
+  forbids abandoning, never launching. The directive alone did not hold against
+  ``Monitor``: its tool result promises the backend a later notice, and three
+  noteforge Iterations (2.1.281, 2.1.339, 2.1.340) armed one, ended the turn
+  "waiting", and were woken by ``claude -p`` into a continuation turn that failed
+  the per-turn-flush shape with a commit left unpushed. So the tool itself is
+  withheld: every automated Iteration runs with ``--disallowedTools Monitor``, and
+  an init that still lists it fails closed. Background work stays allowed; waiting
+  on it has to happen inside the turn (a blocking ``Bash`` call or ``TaskOutput``).
+  The interactive ``ralph resume`` keeps the tool, because an operator is present
+  to receive the notice.
 - When the CLI's teardown explicitly reports it killed a background task (a
   ``system/task_updated`` whose ``patch`` marks the task ``killed``), the adapter
   emits the abandoned task's id as a ``console.KilledTask`` Observation, and the Run
@@ -241,7 +251,6 @@ CLAUDE_BUILTIN_TOOLS = {
     "LSP",
     "ListAgents",
     "McpTaskCheck",
-    "Monitor",
     "NotebookEdit",
     "PushNotification",
     "Read",
@@ -265,6 +274,16 @@ CLAUDE_BUILTIN_TOOLS = {
     "Workflow",
     "Write",
 }
+# Built-in tools withheld from every automated Iteration with `--disallowedTools`,
+# so they are absent from the init's `tools` and from `CLAUDE_BUILTIN_TOOLS`.
+# `Monitor` arms a watcher whose result promises the backend a later notice, so
+# the backend ends its turn "waiting" -- a parked turn -- and `claude -p` stays
+# alive and wakes it into a second turn Ralph cannot attribute (2.1.281 through
+# 2.1.340 runs halted that way, a commit left unpushed). Without it, waiting on
+# a background task has to happen inside the turn. Measured on 2.1.340: the flag
+# removes it from the init, so an init still listing it fails closed.
+CLAUDE_DISALLOWED_TOOLS = ("Monitor",)
+CLAUDE_DISALLOWED_TOOL_LOADED = "Claude loaded the Monitor tool Ralph disallowed"
 # Claude Code loads built-in plugins into every session and reports them in the
 # init event's `plugins` -- two since 2.1.281, a third (`plugin-authoring`)
 # since 2.1.296, two more (`privacy`, `easel`) since 2.1.322, `verbs` since
@@ -813,11 +832,11 @@ class ClaudeEventResult:
         if event.get("mcp_servers") != [] or event.get("plugins") != []:
             raise RalphError("Claude loaded external MCP servers or plugins")
         tools = event.get("tools")
-        if (
-            not isinstance(tools, list)
-            or any(not isinstance(tool, str) for tool in tools)
-            or not set(tools).issubset(CLAUDE_BUILTIN_TOOLS)
-        ):
+        if not isinstance(tools, list) or any(not isinstance(tool, str) for tool in tools):
+            raise RalphError("Claude loaded an unknown or external tool")
+        if set(tools) & set(CLAUDE_DISALLOWED_TOOLS):
+            raise RalphError(CLAUDE_DISALLOWED_TOOL_LOADED)
+        if not set(tools).issubset(CLAUDE_BUILTIN_TOOLS):
             raise RalphError("Claude loaded an unknown or external tool")
         if self.hook_canary is not None and hooks_fired(self.hook_canary):
             raise RalphError(CLAUDE_HOOKS_FIRED)
@@ -1059,6 +1078,8 @@ def execute_iteration(
             "--setting-sources",
             "project",
             "--strict-mcp-config",
+            "--disallowedTools",
+            ",".join(CLAUDE_DISALLOWED_TOOLS),
             "--settings",
             iteration_settings(canary),
         ],

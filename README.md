@@ -439,7 +439,17 @@ this from both ends. The Claude prompt carries an adapter-local directive (OpenC
 with no background-task runtime, does not): the backend may launch background work
 but must not end its turn while it is still unresolved, must not rely on a later
 delivery to resume it, and must instead bring the work into the turn or cancel it
-and say what it left unverified. And when the CLI's teardown explicitly
+and say what it left unverified. The directive alone did not stop the commonest
+park: arming Claude Code's `Monitor` tool on a background task, whose result
+promises a later notice, then ending the turn "waiting". `claude -p` stays alive
+and wakes the backend into a continuation turn when the task reports, which Ralph
+cannot attribute, so the run halted with "flushes a result per turn" and the
+commit was left unpushed. Every automated Claude iteration therefore runs with
+`--disallowedTools Monitor`, and an init that still lists the tool fails closed
+with "Claude loaded the Monitor tool Ralph disallowed". Background work itself
+stays allowed, but waiting on it has to happen inside the turn. The interactive
+`ralph resume` keeps the tool, because an operator is there to receive the notice.
+And when the CLI's teardown explicitly
 reports it killed a task anyway, Ralph names the abandoned task on the same stderr
 stream it uses for its other mid-run warnings, so the operator learns which work
 went unverified. That report is observational — detected only from the CLI's

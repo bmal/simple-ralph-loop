@@ -288,7 +288,7 @@ class ClaudePreflightTest(RalphCliTestCase):
         init["tools"] = [
             "Task", "Artifact", "Bash", "CronCreate", "CronDelete", "CronList",
             "DesignSync", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents",
-            "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
+            "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
             "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskCreate",
             "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate",
             "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write",
@@ -314,7 +314,7 @@ class ClaudePreflightTest(RalphCliTestCase):
         init["tools"] = [
             "Task", "Artifact", "ArtifactComments", "ArtifactData", "Bash",
             "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit",
-            "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit",
+            "EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit",
             "PushNotification", "Read", "RemoteTrigger", "ReportFindings",
             "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch",
             "WebFetch", "WebSearch", "Workflow", "Write",
@@ -337,7 +337,7 @@ class ClaudePreflightTest(RalphCliTestCase):
         init["tools"] = [
             "Task", "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync",
             "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck",
-            "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
+            "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
             "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop",
             "ToolSearch", "WebSearch", "Workflow", "Write",
         ]
@@ -440,6 +440,32 @@ class ClaudePreflightTest(RalphCliTestCase):
             backend="claude", env={"FAKE_CLAUDE_EVENTS": "\n".join(event_lines)}
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_claude_iteration_disallows_the_monitor_tool(self) -> None:
+        # A backend that arms `Monitor` on a background task and ends its turn
+        # "waiting" parks it: `claude -p` stays alive and wakes the model into a
+        # second turn when the task reports, which Ralph cannot attribute. Three
+        # noteforge runs (2.1.281, 2.1.339, 2.1.340) halted that way with a commit
+        # left unpushed, despite the background-task directive. The tool is
+        # withheld from automated Iterations so waiting must stay inside the turn.
+        result = self.run_ralph(backend="claude")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        invocation = (self.calls / "claude").read_text()
+        self.assertIn("--disallowedTools Monitor", invocation)
+
+    def test_claude_init_listing_the_disallowed_monitor_tool_fails_closed(self) -> None:
+        # Measured on 2.1.340: under `--disallowedTools Monitor` the init omits it.
+        # If a release stops honouring the flag, the init proof must refuse the
+        # session rather than let the backend park on a Monitor again.
+        event_lines = self._claude_events("<promise>COMPLETE</promise>").splitlines()
+        init = json.loads(event_lines[0])
+        init["tools"] = ["Bash", "Read", "Edit", "Monitor"]
+        event_lines[0] = json.dumps(init)
+        result = self.run_ralph(
+            backend="claude", env={"FAKE_CLAUDE_EVENTS": "\n".join(event_lines)}
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Claude loaded the Monitor tool Ralph disallowed", result.stderr)
 
     def test_claude_init_listing_a_builtin_plugin_fails_closed(self) -> None:
         # Switching a built-in plugin off is what keeps `plugins` empty; if one

@@ -84,7 +84,9 @@ cannot attribute to the ended turn (the trailing teardown init validated but not
 opened as a turn) — so either way the work is abandoned, not deliberately
 resumed. The Claude adapter prevents it with an adapter-local prompt directive that
 names both outcomes and forbids relying on a later delivery (never launching is fine
-— only abandoning is forbidden) and, when the CLI reports it killed a task anyway,
+— only abandoning is forbidden), withholds the `Monitor` tool from automated
+iterations with `--disallowedTools` (its "you get a notice later" result is what
+invited the park the directive alone did not prevent) and, when the CLI reports it killed a task anyway,
 names the abandoned task on stderr without changing the iteration's outcome. That
 report is attributed only to the established session — a foreign, missing, or empty
 session id names no task — and, once accepted, is delivered on every terminal path,
@@ -200,6 +202,7 @@ authentication, customization isolation, and host isolation. For a Claude sessio
 it is re-proved on every `system/init` event — including a post-result teardown
 init, which passes the identical proof but opens no turn — so a longer stream is a
 stronger proof, never a weaker one, and stream position cannot weaken validation.
+Each init must also omit the tools Ralph disallows (`Monitor`).
 The init reports nothing about hooks, so their exclusion is proven beside it by a
 canary hook that must never fire (ADR-0002).
 _Avoid_: security model, safety checks
