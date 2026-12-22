@@ -215,7 +215,7 @@ MIN_CLAUDE_VERSION = (2, 1, 280)
 DEFAULT_CLAUDE_MANAGED_ROOT = "/Library/Application Support/ClaudeCode"
 DEFAULT_CLAUDE_PROFILES = "/usr/bin/profiles"
 # Built-in tool names a subscription Claude Code >= 2.1.280 session may report
-# in its init event (observed against 2.1.224, 2.1.281 and 2.1.331). MCP tools are namespaced
+# in its init event (observed against 2.1.224, 2.1.281, 2.1.331 and 2.1.355). MCP tools are namespaced
 # `mcp__server__tool` and plugin tools carry their own names, so anything
 # outside this set still fails the subset assertion closed. A Claude Code
 # upgrade that ships a new built-in halts every run until its name is added
@@ -247,6 +247,7 @@ CLAUDE_BUILTIN_TOOLS = {
     "Read",
     "RemoteTrigger",
     "ReportFindings",
+    "SavePlugin",
     "ScheduleWakeup",
     "SendMessage",
     "Skill",
@@ -266,8 +267,8 @@ CLAUDE_BUILTIN_TOOLS = {
 }
 # Claude Code loads built-in plugins into every session and reports them in the
 # init event's `plugins` -- two since 2.1.281, a third (`plugin-authoring`)
-# since 2.1.296, two more (`privacy`, `easel`) since 2.1.322, and `verbs`
-# since 2.1.339. Switching them off here keeps that list empty, so the
+# since 2.1.296, two more (`privacy`, `easel`) since 2.1.322, `verbs` since
+# 2.1.339, and `flag-gate` and `flag` by 2.1.351. Switching them off here keeps that list empty, so the
 # no-plugins proof holds without admitting any plugin source. A Claude Code upgrade that ships a new built-in
 # plugin halts every run until it is added.
 CLAUDE_BUILTIN_PLUGINS = (
@@ -277,6 +278,8 @@ CLAUDE_BUILTIN_PLUGINS = (
     "cc-plugin-privacy@builtin",
     "cc-plugin-easel@builtin",
     "cc-plugin-verbs@builtin",
+    "cc-plugin-flag-gate@builtin",
+    "cc-plugin-flag@builtin",
 )
 _CLAUDE_BASE_SETTINGS = {
     "autoMemoryEnabled": False,

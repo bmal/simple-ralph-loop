@@ -405,6 +405,42 @@ class ClaudePreflightTest(RalphCliTestCase):
         invocation = (self.calls / "claude").read_text()
         self.assertIn('"cc-plugin-verbs@builtin":false', invocation)
 
+    def test_claude_2_1_351_builtin_plugins_are_switched_off(self) -> None:
+        # By Claude Code 2.1.351 two more built-in plugins,
+        # `cc-plugin-flag-gate@builtin` and `cc-plugin-flag@builtin`, load into
+        # every session; a live init under the 2.1.339 settings listed both in
+        # `plugins` and halted the run. Ralph switches them off with the rest.
+        event_lines = self._claude_events("<promise>COMPLETE</promise>").splitlines()
+        init = json.loads(event_lines[0])
+        init["claude_code_version"] = "2.1.351"
+        event_lines[0] = json.dumps(init)
+        result = self.run_ralph(
+            backend="claude", env={"FAKE_CLAUDE_EVENTS": "\n".join(event_lines)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        invocation = (self.calls / "claude").read_text()
+        self.assertIn('"cc-plugin-flag-gate@builtin":false', invocation)
+        self.assertIn('"cc-plugin-flag@builtin":false', invocation)
+
+    def test_claude_2_1_355_builtin_tools_are_admitted(self) -> None:
+        # The live 2.1.355 init under Ralph's flags adds `SavePlugin` (already
+        # present in 2.1.351) to the built-in tools a session reports.
+        event_lines = self._claude_events("<promise>COMPLETE</promise>").splitlines()
+        init = json.loads(event_lines[0])
+        init["tools"] = [
+            "Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit",
+            "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck",
+            "NotebookEdit", "PushNotification", "Read", "RemoteTrigger",
+            "ReportFindings", "SavePlugin", "ScheduleWakeup", "SendMessage", "Skill",
+            "TaskStop", "ToolSearch", "WebSearch", "Workflow", "Write",
+        ]
+        init["claude_code_version"] = "2.1.355"
+        event_lines[0] = json.dumps(init)
+        result = self.run_ralph(
+            backend="claude", env={"FAKE_CLAUDE_EVENTS": "\n".join(event_lines)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_claude_init_listing_a_builtin_plugin_fails_closed(self) -> None:
         # Switching a built-in plugin off is what keeps `plugins` empty; if one
         # still loads, the no-plugins proof must refuse it rather than admit it.
